@@ -350,6 +350,8 @@
     <string name="save_backup_failed">No se pudo respaldar la partida actual</string>
     <string name="save_write_failed">No se pudo escribir la partida</string>
     <string name="mod_no_manifest">El paquete no trae mod.json</string>
+    <string name="mod_desktop">Este mod es para OpenGOAL en ordenador. Aquí solo funcionan los mods hechos para Precursor</string>
+    <string name="mod_no_game">El mod no indica para qué juego es (\"game\" en mod.json: jak1, jak2 o jak3)</string>
     <string name="mod_wrong_game">Este mod es para %1$s, no para %2$s</string>
     <string name="mod_bad_id">Id de mod no válido</string>
     <string name="mod_no_files">El mod no declara archivos</string>

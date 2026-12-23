@@ -104,9 +104,14 @@ final class ModManager {
         try {
             InstallFiles.unzip(zipStream, tempDir);
             File manifestFile = new File(tempDir, "mod.json");
-            if (!manifestFile.isFile()) throw new IOException(Texts.get("mod_no_manifest"));
+            if (!manifestFile.isFile()) {
+                // What mods for OpenGOAL on a computer have instead. (AI-assisted)
+                boolean desktop = new File(tempDir, "metadata.json").isFile();
+                throw new IOException(Texts.get(desktop ? "mod_desktop" : "mod_no_manifest"));
+            }
             JSONObject manifest = LauncherStore.read(manifestFile);
             String modGame = manifest.optString("game");
+            if (!InstallFiles.validGame(modGame)) throw new IOException(Texts.get("mod_no_game"));
             if (!modGame.equals(game))
                 throw new IOException(Texts.get("mod_wrong_game", InstallService.title(modGame), InstallService.title(game)));
             String id = manifest.getString("id");

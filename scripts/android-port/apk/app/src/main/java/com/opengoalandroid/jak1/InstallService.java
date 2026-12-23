@@ -26,7 +26,8 @@ public final class InstallService extends Service {
     private FileLock lock;
     private PowerManager.WakeLock wakeLock;
     private native String nativeProbe(int descriptor, String expectedGame) throws IOException;
-    private native String nativeInstall(String root, String iso, String log, String expectedGame,
+    /** Reads the ISO from the descriptor, or from isoCopy when that is not null. */
+    private native String nativeInstall(String root, int iso, String isoCopy, String log, String expectedGame,
                                         String decompConfig) throws IOException;
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -187,14 +188,17 @@ public final class InstallService extends Service {
         return -1;
     }
 
-    private void copyIso(Uri uri, File target) throws Exception {
-        long expected = isoSize(uri);
-        if (expected >= 0 && expected < 1_000_000_000L) throw new IOException(getString(R.string.install_iso_invalid));
-        // Working ISO, extracted inputs, converted levels and final packages coexist.
-        long required = expected > 0 ? expected * 3 + 3_000_000_000L : 20_000_000_000L;
-        if (target.getParentFile().getUsableSpace() < required) {
+    /** Extracted inputs, converted levels and final packages coexist, plus our copy of the ISO if any. */
+    private void requireSpace(File work, long isoSize, boolean copy) throws IOException {
+        if (isoSize >= 0 && isoSize < 1_000_000_000L) throw new IOException(getString(R.string.install_iso_invalid));
+        long required = isoSize > 0 ? isoSize * (copy ? 3 : 2) + 3_000_000_000L : 20_000_000_000L;
+        if (work.getUsableSpace() < required) {
             throw new IOException(getString(R.string.install_space, (int) ((required + 999_999_999L) / 1_000_000_000L)));
         }
+    }
+
+    /** Only for providers whose documents cannot be read in any order (some cloud ones). */
+    private void copyIso(Uri uri, File target, long expected) throws Exception {
         update("running", 0, getString(R.string.install_copying), expected > 0 ? 0 : -1);
         try (InputStream input = getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(target)) {
@@ -233,6 +237,7 @@ public final class InstallService extends Service {
             startMemoryMonitor();
             update("running", -1, getString(R.string.install_checking_iso, title(game)), -1);
             System.loadLibrary("opengoal_installer");
+            File tools, data = new File(work, "data");
             try (ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r")) {
                 if (descriptor == null) throw new IOException(getString(R.string.install_iso_open_failed));
                 String detected = nativeProbe(descriptor.getFd(), game);
@@ -240,16 +245,20 @@ public final class InstallService extends Service {
                     log.println(detected == null ? "El proveedor requiere una copia local para comprobar la ISO." :
                             "ISO comprobada: " + title(detected) + ". Coincide con el juego seleccionado.");
                 }
+                // Read in place when possible: a copy costs the ISO's size in storage, and minutes. (AI-assisted)
+                boolean copy = detected == null;
+                long size = isoSize(uri);
+                if (size <= 0) size = descriptor.getStatSize();
+                requireSpace(work, size, copy);
+                tools = prepareTools();
+                InstallFiles.mkdir(data);
+                for (String name : new String[]{"goal_src", "decompiler", "game", "custom_assets"})
+                    Os.symlink(new File(tools, name).getAbsolutePath(), new File(data, name).getAbsolutePath());
+                File iso = copy ? new File(work, "input.iso") : null;
+                if (copy) copyIso(uri, iso, size);
+                game = nativeInstall(data.getAbsolutePath(), descriptor.getFd(), copy ? iso.getAbsolutePath() : null,
+                        LauncherStore.log(this).getAbsolutePath(), game, decompilerConfig());
             }
-            File tools = prepareTools();
-            File data = new File(work, "data");
-            InstallFiles.mkdir(data);
-            for (String name : new String[]{"goal_src", "decompiler", "game", "custom_assets"})
-                Os.symlink(new File(tools, name).getAbsolutePath(), new File(data, name).getAbsolutePath());
-            File iso = new File(work, "input.iso");
-            copyIso(uri, iso);
-            game = nativeInstall(data.getAbsolutePath(), iso.getAbsolutePath(),
-                    LauncherStore.log(this).getAbsolutePath(), game, decompilerConfig());
             if (!InstallFiles.validGame(game)) throw new IOException(getString(R.string.install_unknown_game));
             update("running", 4, getString(R.string.install_finishing), -1);
             // Keep runtime outputs and metadata. Original ISO remains untouched in its provider.
