@@ -21,6 +21,65 @@ jobs:
       cmakePreset: "Release-linux-clang"
       cachePrefix: ""
 
+  # The phone compiles the games itself, for ARM64. Nothing else checks that they still compile.
+  games:
+    name: "🎮 Compile the games for ARM64"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Package Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang nasm ninja-build libxrandr-dev \
+            libxinerama-dev libxcursor-dev libpulse-dev libxi-dev libgl1-mesa-dev libssl-dev
+
+      - name: Build goalc
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -B build --preset=Release-linux-clang
+          cmake --build build --parallel "$(nproc)" --target goalc
+
+      - name: Compile
+        run: |
+          for game in jak1 jak2 jak3; do
+            ./build/goalc/goalc --game $game --arch arm64 --cmd '(make-group "all-code")'
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm64-objects
+          path: out/*/obj/generic-obs.o
+          retention-days: 3
+
+  # Runs the kernels of Jak II and Jak 3 on a real ARM64 processor.
+  kernel:
+    name: "🧵 ARM64 kernel tests"
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Package Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang ninja-build libxrandr-dev \
+            libxinerama-dev libxcursor-dev libpulse-dev libxi-dev libgl1-mesa-dev libssl-dev
+
+      - name: Build
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -B build --preset=Release-linux-clang
+          cmake --build build --parallel "$(nproc)" --target goalc-test
+
+      - name: Run
+        run: ./build/goalc-test --gtest_filter='Jak2KernelTest.*:Jak3KernelTest.*'
+
   apk:
     name: "🤖 APK"
     runs-on: ubuntu-24.04

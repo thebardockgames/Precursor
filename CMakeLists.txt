@@ -48,12 +48,18 @@ endif()
 # Setup compiler flags
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     message(STATUS "Clang Detected - Setting Defaults")
+    # ARM64 Linux hosts run the GOAL kernel tests natively. (AI-assisted)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+        set(OG_CLANG_SIMD_FLAGS "-march=armv8-a+crc")
+    else()
+        set(OG_CLANG_SIMD_FLAGS "-mavx")
+    endif()
     set(CMAKE_CXX_FLAGS
         "${CMAKE_CXX_FLAGS} \
         -fcxx-exceptions \
         -fexceptions \
         -fdiagnostics-color=always \
-        -mavx \
+        ${OG_CLANG_SIMD_FLAGS} \
         -Wall \
         -Wno-c++11-narrowing \
         -Wno-c++98-compat \
