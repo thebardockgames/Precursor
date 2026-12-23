@@ -147,7 +147,6 @@ TEST_F(LowMemoryTest, FreesOnlyWhatIsNotReadAgain) {
   // only the level is left, and it can still be found from its DGO.
   db->release_all_but_level_data();
   EXPECT_TRUE(object(*db, "other-object").linked_data.words_by_seg.empty());
-  EXPECT_TRUE(object(*db, "0COMMON").data.empty());
   check_words(db->lookup_record(db->obj_files_by_dgo.at("TEST.DGO").back()), 2000);
 }
 

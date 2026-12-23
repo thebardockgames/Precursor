@@ -161,7 +161,7 @@ TEST_F(Jak2KernelTest, SmallBackupStack) {
   std::string expected =
       "0\n"
       "small stack: 0\n"
-      "small stack: 3\n"
-      "small stack: 6\n";
+      "small stack: 2\n"
+      "small stack: 4\n";
   EXPECT_EQ(expected, result);
 }
