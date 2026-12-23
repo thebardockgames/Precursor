@@ -109,6 +109,10 @@ void shutdown() {
   pressed_buttons = 0;
 }
 
+bool is_touch_controller(int instance_id) {
+  return touch_id && static_cast<SDL_JoystickID>(instance_id) == touch_id;
+}
+
 int render_scale_percent() {
   return render_scale.load(std::memory_order_relaxed);
 }

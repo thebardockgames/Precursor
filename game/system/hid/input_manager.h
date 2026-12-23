@@ -168,6 +168,8 @@ class InputManager {
   /// A mapping between port numbers and the controller index. Connect as many controllers as
   /// you want.
   std::unordered_map<int, int> m_controller_port_mapping;
+  // Android's on-screen controls, which play as port 0 along with its gamepad. (AI-assisted)
+  int m_touch_controller_idx = -1;
   /// The port that the keyboard and mouse will be used for PadData
   int m_keyboard_and_mouse_port = 0;
   /// Collection of arbitrary commands to run on user actions
