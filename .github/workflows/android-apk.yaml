@@ -46,7 +46,7 @@ jobs:
       - name: Compile
         run: |
           for game in jak1 jak2 jak3; do
-            ./build/goalc/goalc --game $game --arch arm64 --cmd '(make-group "all-code")'
+            ./build/goalc/goalc --proj-path . --game $game --arch arm64 --cmd '(make-group "all-code")'
           done
 
       - uses: actions/upload-artifact@v7

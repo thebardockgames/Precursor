@@ -23,7 +23,10 @@ int main(int argc, char** argv) {
 
   // hopefully get a debug print on github actions
   setup_cpu_info();
-  file_util::setup_project_path(std::nullopt);
+  // The checkout is only recognized by itself when it is called jak-project. (AI-assisted)
+  if (!file_util::setup_project_path(std::nullopt)) {
+    file_util::setup_project_path(fs::current_path());
+  }
   lg::initialize();
 
   ::testing::InitGoogleTest(&argc, argv);
