@@ -22,8 +22,8 @@ TEST(ARM64Allocator, distinct_reads_after_control_flow_gap) {
       AllocationInput input;
       input.max_vars = 2;
       input.instructions.resize(7);
-      const IRegister pointer(RegClass::GPR_64, 0);
-      const IRegister value(RegClass::GPR_64, 1);
+      const IRegister pointer{RegClass::GPR_64, 0};
+      const IRegister value{RegClass::GPR_64, 1};
       input.instructions[0].write = {pointer};
       input.instructions[1].write = {value};
       input.instructions[2].jumps = {5};
@@ -55,8 +55,8 @@ TEST(ARM64Allocator, dying_input_can_share_write_only_result) {
       AllocationInput input;
       input.max_vars = 2;
       input.instructions.resize(3);
-      const IRegister source(RegClass::GPR_64, 0);
-      const IRegister destination(RegClass::GPR_64, 1);
+      const IRegister source{RegClass::GPR_64, 0};
+      const IRegister destination{RegClass::GPR_64, 1};
       input.instructions[0].write = {source};
       input.instructions[1].read = {source};
       input.instructions[1].write = {destination};

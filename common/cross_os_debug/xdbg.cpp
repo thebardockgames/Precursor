@@ -209,7 +209,7 @@ bool detach_and_resume(const ThreadID& tid) {
   return true;
 }
 
-#if !defined(__ANDROID__)
+#if !defined(__ANDROID__) && defined(__x86_64__)
 /*!
  * Get all registers now. Must be attached and stopped
  */
