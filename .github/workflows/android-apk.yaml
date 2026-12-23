@@ -1,0 +1,54 @@
+name: Android APK
+
+# Runs the tests and builds an installable APK. It has its own application id, because without
+# Precursor's signing key it could not be installed over the official app. (AI-assisted)
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+      - "fix/**"
+    paths-ignore:
+      - "**.md"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: "🐧 Linux tests"
+    uses: ./.github/workflows/linux-build-clang.yaml
+    with:
+      cmakePreset: "Release-linux-clang"
+      cachePrefix: ""
+
+  apk:
+    name: "🤖 APK"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install the NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;29.0.14206865" "cmake;3.22.1" "platforms;android-35" > /dev/null
+
+      - name: Build
+        working-directory: scripts/android-port/apk
+        run: |
+          bash ./gradlew assembleDebug --no-daemon \
+            -PopenGoalGame=launcher \
+            -PprecursorAppId=io.github.${GITHUB_REPOSITORY_OWNER,,}.precursor \
+            -PprecursorLabel="Precursor (fork)" \
+            -PprecursorUpdateRepo="$GITHUB_REPOSITORY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: precursor-apk
+          path: scripts/android-port/apk/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

@@ -178,6 +178,12 @@ struct Config {
   // How many levels to extract at once; each one in flight holds its own copy of the level data.
   // 0 extracts every level at the same time. (AI-assisted)
   int levels_extract_threads = 0;
+  // For phones: drop each piece of game data as soon as no later step reads it. Only valid when
+  // just extracting (nothing is decompiled or disassembled). (AI-assisted)
+  bool low_memory = false;
+  // RAM to leave available for the rest of the system, in MB. If set, fewer levels than
+  // levels_extract_threads are extracted at once when there is no room for more. (AI-assisted)
+  int levels_extract_reserve_mb = 0;
   bool save_texture_pngs = false;
   bool rip_streamed_audio = false;
 

@@ -29,6 +29,7 @@ Java_com_opengoalandroid_jak1_InstallService_nativeProbe(JNIEnv* env, jobject, j
 }
 
 #include "common/log/log.h"
+#include "common/util/os.h"
 #include "decompiler/extractor/pipeline.h"
 
 // One invocation per :installer process, separate from SDL and its global state. (AI-assisted)
@@ -105,6 +106,7 @@ Java_com_opengoalandroid_jak1_InstallService_nativeInstall(
     if (decompile(data, game, config_override) != ExtractorErrorCode::SUCCESS) {
       throw std::runtime_error("No se pudieron preparar los recursos del juego");
     }
+    release_free_memory();
     progress(game, "Compilando el juego para el teléfono…");
     if (compile(data, game, emitter::InstructionSet::ARM64) != ExtractorErrorCode::SUCCESS) {
       throw std::runtime_error("La compilación del juego falló");

@@ -277,24 +277,28 @@ public final class InstallService extends Service {
         }
     }
 
-    // Peak before level extraction is ~1.7 GB on Jak 1, and every level extracted at once adds
-    // up to ~250 MB on top. Extracting all ~25 together peaked at 3.7 GB, which Android kills on
-    // phones with less RAM. Size the workers to the RAM free right now. (AI-assisted)
-    private static final long BASE_PEAK = 2_000L << 20, PER_LEVEL = 256L << 20;
+    // How much RAM a game needs before its levels are extracted differs a lot (Jak 3 has several
+    // times the data of Jak 1), so the decompiler decides how many levels to extract at once when it
+    // gets there, from the RAM available at that moment. Android starts killing long before RAM runs
+    // out: an 11 GB device killed the installer with 2.8 GB still available, hence the large
+    // reserve. (AI-assisted)
+    private static final int RESERVE_PERCENT = 30;
 
     private String decompilerConfig() throws Exception {
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         getSystemService(ActivityManager.class).getMemoryInfo(memory);
         int cores = Runtime.getRuntime().availableProcessors();
-        long spare = memory.availMem - memory.threshold - BASE_PEAK;
-        int workers = (int) Math.max(1, Math.min(cores, spare / PER_LEVEL));
-        if (getSystemService(ActivityManager.class).isLowRamDevice()) workers = 1;
+        int workers = getSystemService(ActivityManager.class).isLowRamDevice() ? 1 : cores;
+        long reserve = memory.totalMem / 100 * RESERVE_PERCENT;
         try (PrintWriter log = new PrintWriter(new FileOutputStream(LauncherStore.log(this), true))) {
             log.println("RAM: " + (memory.totalMem >> 20) + " MB total, " + (memory.availMem >> 20)
                     + " MB libres, umbral " + (memory.threshold >> 20) + " MB; " + cores
-                    + " núcleos -> " + workers + " niveles a la vez");
+                    + " núcleos -> hasta " + workers + " niveles a la vez, reservando "
+                    + (reserve >> 20) + " MB");
         }
-        return new JSONObject().put("levels_extract_threads", workers).toString();
+        return new JSONObject().put("levels_extract_threads", workers)
+                .put("levels_extract_reserve_mb", reserve >> 20)
+                .put("low_memory", true).toString();
     }
 
     /**

@@ -42,6 +42,19 @@ void LinkedObjectFile::push_back_word_to_segment(uint32_t word, int segment) {
 }
 
 /*!
+ * Free what is only needed to analyze and print code: the functions, and the map to find a label
+ * from its location. Words and labels, which is what the data extractors read, are kept.
+ */
+void LinkedObjectFile::release_code_analysis() {
+  for (auto& functions : functions_by_seg) {
+    std::vector<Function>().swap(functions);
+  }
+  for (auto& labels_by_offset : label_per_seg_by_offset) {
+    std::unordered_map<int, int>().swap(labels_by_offset);
+  }
+}
+
+/*!
  * Get a label ID for a label which points to the given offset in the given segment.
  * Will return an existing label if one exists.
  */

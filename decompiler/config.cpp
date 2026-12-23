@@ -333,6 +333,12 @@ Config make_config_via_json(nlohmann::json& json) {
   if (json.contains("levels_extract_threads")) {
     config.levels_extract_threads = json.at("levels_extract_threads").get<int>();
   }
+  if (json.contains("low_memory")) {
+    config.low_memory = json.at("low_memory").get<bool>();
+  }
+  if (json.contains("levels_extract_reserve_mb")) {
+    config.levels_extract_reserve_mb = json.at("levels_extract_reserve_mb").get<int>();
+  }
   if (json.contains("save_texture_pngs")) {
     config.save_texture_pngs = json.at("save_texture_pngs").get<bool>();
   }

@@ -1,8 +1,15 @@
 #include "os.h"
 
+#include <cstdio>
+#include <fstream>
+
 #include "common/common_types.h"
 #include "common/log/log.h"
 #include "common/util/string_util.h"
+
+#ifdef __linux__
+#include <malloc.h>
+#endif
 
 #ifdef __APPLE__
 #include <stdio.h>
@@ -46,6 +53,28 @@ size_t get_peak_rss() {
   return x.ru_maxrss * 1024;
 }
 #endif
+
+std::optional<size_t> get_available_memory() {
+#ifdef __linux__
+  std::ifstream meminfo("/proc/meminfo");
+  std::string line;
+  while (std::getline(meminfo, line)) {
+    unsigned long long kb;
+    if (sscanf(line.c_str(), "MemAvailable: %llu kB", &kb) == 1) {
+      return size_t(kb) * 1024;
+    }
+  }
+#endif
+  return {};
+}
+
+void release_free_memory() {
+#if defined(__ANDROID__)
+  mallopt(M_PURGE, 0);
+#elif defined(__GLIBC__)
+  malloc_trim(0);
+#endif
+}
 
 #ifdef _WIN32
 // windows has a __cpuid

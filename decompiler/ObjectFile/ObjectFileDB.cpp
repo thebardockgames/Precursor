@@ -25,6 +25,7 @@
 #include "common/util/crc32.h"
 #include "common/util/dgo_util.h"
 #include "common/util/json_util.h"
+#include "common/util/os.h"
 
 #include "decompiler/Function/BasicBlocks.h"
 #include "decompiler/config.h"
@@ -40,6 +41,9 @@
 
 namespace decompiler {
 namespace {
+// "DGO" of the objects that were loaded from a file of their own.
+constexpr const char* kPlainFileDgoName = "NO-XGO";
+
 std::string strip_dgo_extension(const std::string& x) {
   auto ext = x.substr(x.length() - 4, 4);
   if (ext == ".CGO" || ext == ".cgo" || ext == ".DGO" || ext == ".dgo") {
@@ -207,7 +211,7 @@ ObjectFileDB::ObjectFileDB(const std::vector<fs::path>& _dgos,
         free(out_buf);
       }
     }
-    add_obj_from_dgo(name, name, data.data(), data.size(), "NO-XGO", config);
+    add_obj_from_dgo(name, name, data.data(), data.size(), kPlainFileDgoName, config);
   }
 
   if (config.read_spools) {
@@ -576,11 +580,43 @@ void ObjectFileDB::process_link_data(const Config& config) {
   for_each_obj([&](ObjectFileData& obj) {
     obj.linked_data = to_linked_object_file(obj.data, obj.record.name, dts, config.game_version);
     combined_stats.add(obj.linked_data.stats);
+    // The linked data has its own copy of everything. Only the game text reader goes back to the
+    // raw bytes, and those are plain files outside of any DGO.
+    if (config.low_memory && obj.dgo_names.front() != kPlainFileDgoName) {
+      std::vector<uint8_t>().swap(obj.data);
+    }
   });
 
   lg::info("Processed Link Data");
   lg::info(" Total {:.2f} ms", process_link_timer.getMs());
   // printf("\n");
+}
+
+/*!
+ * Free the functions of all objects. Nothing can be decompiled or disassembled after this.
+ */
+void ObjectFileDB::release_code_analysis() {
+  for_each_obj([](ObjectFileData& obj) { obj.linked_data.release_code_analysis(); });
+  release_free_memory();
+}
+
+/*!
+ * Free the contents of all objects, except for the ones extract_all_levels reads: the art groups
+ * and the last object of each DGO, which is the level itself.
+ */
+void ObjectFileDB::release_all_but_level_data() {
+  std::set<std::pair<std::string, int>> levels;
+  for (const auto& [dgo_name, records] : obj_files_by_dgo) {
+    levels.emplace(records.back().name, records.back().version);
+  }
+  for_each_obj([&](ObjectFileData& obj) {
+    if (!obj.record.name.ends_with("-ag") &&
+        !levels.count({obj.record.name, obj.record.version})) {
+      obj.linked_data = LinkedObjectFile(m_version);
+      std::vector<uint8_t>().swap(obj.data);
+    }
+  });
+  release_free_memory();
 }
 
 /*!
@@ -786,6 +822,10 @@ std::string ObjectFileDB::process_tpages(TextureDB& tex_db,
       total += statistics.total_textures;
       success += statistics.successful_textures;
       total_px += statistics.num_px;
+      if (cfg.low_memory) {
+        // the pixels are in tex_db now.
+        data.linked_data = LinkedObjectFile(m_version);
+      }
     } else if (data.name_in_dgo == "dir-tpages") {
       result = process_dir_tpages(data).to_source();
       tpage_dir_count++;

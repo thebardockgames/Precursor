@@ -49,7 +49,12 @@ def precursorVersionCode = { String version ->
 // it: the launcher notices those by itself and only recommends preparing again. (AI-assisted)
 def gameDataVersion = 1
 // GitHub repository the in-app updater reads releases from.
-def updateRepo = 'thebardockgames/Precursor'
+def updateRepo = providers.gradleProperty('precursorUpdateRepo').getOrElse('thebardockgames/Precursor')
+// Builds signed with another key cannot update an installed Precursor. Forks can give theirs its own
+// id and name, so that it installs next to it instead of requiring to uninstall it and lose the
+// prepared games and saves. (AI-assisted)
+def launcherId = providers.gradleProperty('precursorAppId').getOrElse('io.github.thebardockgames.precursor')
+def launcherLabel = providers.gradleProperty('precursorLabel').getOrElse(gameLabels.launcher)
 
 // Precursor's own signing key lives outside the repository (default
 // ~/.precursor/release-signing.properties: storeFile, storePassword, keyAlias, keyPassword).
@@ -77,7 +82,7 @@ android {
     ndkVersion = "29.0.14206865"
     defaultConfig {
         // Precursor's own id; the Java/JNI namespace stays com.opengoalandroid.jak1. (AI-assisted)
-        applicationId launcherBuild ? "io.github.thebardockgames.precursor"
+        applicationId launcherBuild ? launcherId
                 : "io.github.thebardockgames.precursor.dev.${openGoalGame}"
         buildConfigField 'String', 'OPENGOAL_GAME', '"' + openGoalGame + '"'
         buildConfigField 'boolean', 'OPENGOAL_LAUNCHER', launcherBuild.toString()
@@ -85,7 +90,7 @@ android {
         buildConfigField 'String', 'BUILD_TIME', '"' + buildTime + '"'
         buildConfigField 'int', 'GAME_DATA_VERSION', gameDataVersion.toString()
         buildConfigField 'String', 'UPDATE_REPO', '"' + updateRepo + '"'
-        manifestPlaceholders = [gameLabel: gameLabels[openGoalGame]]
+        manifestPlaceholders = [gameLabel: launcherBuild ? launcherLabel : gameLabels[openGoalGame]]
         // android-28, not the template's default android-21: cubeb_aaudio.cpp calls
         // AAudioStreamBuilder_setInputPreset/setUsage, both __INTRODUCED_IN(28) - same reasoning
         // as scripts/android-port/cmake-poc's ANDROID_PLATFORM choice.
