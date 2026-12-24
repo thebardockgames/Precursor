@@ -121,8 +121,8 @@ bool CopyTool::run(const ToolInput& task, const PathMap& /*path_map*/) {
     throw std::runtime_error(fmt::format("Invalid amount of inputs to {} tool", name()));
   }
   for (auto& out : task.output) {
-    fs::copy(fs::path(file_util::get_file_path({task.input.at(0)})),
-             fs::path(file_util::get_file_path({out})), fs::copy_options::overwrite_existing);
+    file_util::stream_copy_file(file_util::get_file_path({task.input.at(0)}),
+                                file_util::get_file_path({out}));
   }
   return true;
 }

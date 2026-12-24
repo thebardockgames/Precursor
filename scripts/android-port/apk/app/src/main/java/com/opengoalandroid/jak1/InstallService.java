@@ -204,11 +204,13 @@ public final class InstallService extends Service {
              FileOutputStream output = new FileOutputStream(target)) {
             if (input == null) throw new IOException(getString(R.string.install_iso_open_failed));
             byte[] buffer = new byte[1024 * 1024];
-            long copied = 0, last = 0;
+            long copied = 0, last = 0, stored = 0;
             int count;
             while ((count = input.read(buffer)) != -1) {
                 output.write(buffer, 0, count);
                 copied += count;
+                // Data waiting to be stored fills the RAM; see settle_written_data(). (AI-assisted)
+                if (copied - stored >= 64 << 20) { output.getFD().sync(); stored = copied; }
                 long now = SystemClock.elapsedRealtime();
                 if (now - last > 500) {
                     last = now;

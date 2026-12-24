@@ -1,7 +1,16 @@
 // The memory savings that let a phone prepare Jak 3 must not change what is extracted.
 // (AI-assisted)
+#include <algorithm>
 #include <cstring>
 #include <thread>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <sys/mman.h>
+#include <sys/statfs.h>
+#endif
 
 #include "common/link_types.h"
 #include "common/util/BitUtils.h"
@@ -192,6 +201,39 @@ TEST(LinkedWord, SymbolsFromManyThreads) {
   for (int count : errors) {
     EXPECT_EQ(count, 0);
   }
+}
+
+TEST(StreamCopy, SameContentAndNothingLeftInRam) {
+  const auto dir = fs::temp_directory_path() / "opengoal-stream-copy-test";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  for (const size_t size : {size_t(0), size_t(1024 * 1024), size_t(70 * 1024 * 1024 + 123)}) {
+    std::vector<u8> data(size);
+    for (size_t i = 0; i < size; i++) {
+      data[i] = (i * 31 + (i >> 16)) & 255;
+    }
+    file_util::write_binary_file(dir / "in", data.data(), size);
+    file_util::stream_copy_file(dir / "in", dir / "out");
+#ifdef __linux__
+    struct statfs filesystem = {};
+    ASSERT_EQ(statfs((dir / "out").c_str(), &filesystem), 0);
+    constexpr long kTmpfs = 0x01021994;
+    if (size && filesystem.f_type != kTmpfs) {
+      const int fd = open((dir / "out").c_str(), O_RDONLY);
+      void* map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+      ASSERT_NE(map, MAP_FAILED);
+      const size_t page = sysconf(_SC_PAGESIZE);
+      std::vector<unsigned char> resident((size + page - 1) / page);
+      ASSERT_EQ(mincore(map, size, resident.data()), 0);
+      const auto cached = std::count_if(resident.begin(), resident.end(), [](u8 r) { return r & 1; });
+      EXPECT_LT(cached * page, size_t(4 * 1024 * 1024));
+      munmap(map, size);
+      close(fd);
+    }
+#endif
+    EXPECT_TRUE(file_util::read_binary_file(dir / "out") == data);
+  }
+  fs::remove_all(dir);
 }
 
 TEST(LevelExtraction, WorkersFitInMemory) {

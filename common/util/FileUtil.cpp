@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 
 #include "BinaryWriter.h"
@@ -34,6 +35,9 @@
 #else
 #include <cstring>
 #include <unistd.h>
+#endif
+#ifdef __linux__
+#include <fcntl.h>
 #endif
 #ifdef __SWITCH__
 #include "common/util/switch_compat.h"
@@ -794,6 +798,68 @@ void copy_file(const fs::path& src, const fs::path& dst) {
         "Cannot copy '{}', couldn't make directory to copy into '{}'", src.string(), dst.string()));
   }
   fs::copy_file(src, dst, fs::copy_options::overwrite_existing);
+}
+
+void settle_written_data([[maybe_unused]] FILE* fp,
+                         [[maybe_unused]] u64 start,
+                         [[maybe_unused]] u64 end) {
+#ifdef __linux__
+  if (end <= start || fflush(fp)) {
+    return;  // a failed write is reported by the caller's next write or close
+  }
+  const int fd = fileno(fp);
+  if (sync_file_range(fd, start, end - start,
+                      SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE |
+                          SYNC_FILE_RANGE_WAIT_AFTER)) {
+    fdatasync(fd);
+  }
+  posix_fadvise(fd, start, end - start, POSIX_FADV_DONTNEED);
+#endif
+}
+
+void forget_read_data([[maybe_unused]] FILE* fp,
+                      [[maybe_unused]] u64 start,
+                      [[maybe_unused]] u64 end) {
+#ifdef __linux__
+  if (end > start) {
+    posix_fadvise(fileno(fp), start, end - start, POSIX_FADV_DONTNEED);
+  }
+#endif
+}
+
+void stream_copy_file(const fs::path& src, const fs::path& dst) {
+#ifdef __linux__
+  using File = std::unique_ptr<FILE, decltype(&fclose)>;
+  File input(open_file(src, "rb"), &fclose);
+  File output(open_file(dst, "wb"), &fclose);
+  if (!input || !output) {
+    throw std::runtime_error(
+        fmt::format("Cannot copy '{}' to '{}'", src.string(), dst.string()));
+  }
+  std::vector<u8> buffer(1024 * 1024);
+  u64 done = 0, settled = 0;
+  size_t count;
+  do {
+    count = fread(buffer.data(), 1, buffer.size(), input.get());
+    if (fwrite(buffer.data(), 1, count, output.get()) != count) {
+      throw std::runtime_error(fmt::format("Cannot write '{}' (check free space)", dst.string()));
+    }
+    done += count;
+    if (done - settled >= STREAM_WINDOW || count < buffer.size()) {
+      settle_written_data(output.get(), settled, done);
+      forget_read_data(input.get(), settled, done);
+      settled = done;
+    }
+  } while (count == buffer.size());
+  if (ferror(input.get())) {
+    throw std::runtime_error(fmt::format("Cannot read '{}'", src.string()));
+  }
+  if (fclose(output.release())) {
+    throw std::runtime_error(fmt::format("Cannot write '{}' (check free space)", dst.string()));
+  }
+#else
+  fs::copy_file(src, dst, fs::copy_options::overwrite_existing);
+#endif
 }
 
 std::string make_screenshot_filepath(const GameVersion game_version, const std::string& name) {

@@ -156,6 +156,7 @@ void unpack_entry(FILE* fp,
   std::vector<u8> buffer(1024 * 1024);
   seek(fp, entry.offset_in_file);
   size_t remaining = entry.size;
+  u64 done = 0, settled = 0;
   while (remaining) {
     const auto count = std::min(remaining, buffer.size());
     if (fread(buffer.data(), 1, count, fp) != count) throw std::runtime_error("Truncated ISO file");
@@ -163,6 +164,12 @@ void unpack_entry(FILE* fp,
       throw std::runtime_error("Failed to write ISO file (check free space)");
     if (iso.shouldHash) XXH64_update(hash.get(), buffer.data(), count);
     remaining -= count;
+    done += count;
+    if (!remaining || done - settled >= file_util::STREAM_WINDOW) {
+      file_util::settle_written_data(output.get(), settled, done);
+      file_util::forget_read_data(fp, entry.offset_in_file + settled, entry.offset_in_file + done);
+      settled = done;
+    }
   }
   if (fflush(output.get())) throw std::runtime_error("Failed to flush extracted ISO file");
   iso.files_extracted++;

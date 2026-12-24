@@ -82,6 +82,15 @@ std::vector<fs::path> find_directories_in_dir(const fs::path& base_dir);
 std::vector<fs::path> sort_filepaths(const std::vector<fs::path>& paths, const bool aescending);
 /// Will overwrite the destination if it exists
 void copy_file(const fs::path& src, const fs::path& dst);
+/// Files of hundreds of MB are written faster than phones can store them. The rest waits in RAM,
+/// where it cannot be reclaimed, and Android starts killing processes with GBs "available". Call
+/// settle_written_data every STREAM_WINDOW bytes to wait for the storage and drop those bytes from
+/// the page cache, and forget_read_data to drop what was read. Only on Linux/Android. (AI-assisted)
+constexpr u64 STREAM_WINDOW = 32 * 1024 * 1024;
+void settle_written_data(FILE* fp, u64 start, u64 end);
+void forget_read_data(FILE* fp, u64 start, u64 end);
+/// Copies a file of any size that way. Will overwrite the destination if it exists
+void stream_copy_file(const fs::path& src, const fs::path& dst);
 std::string make_screenshot_filepath(const GameVersion game_version, const std::string& name = "");
 std::string get_majority_file_line_endings(const std::string& file_contents);
 std::pair<int, std::string> get_majority_file_line_endings_and_count(
