@@ -107,6 +107,8 @@ jobs:
       - name: Build
         working-directory: scripts/android-port/apk
         run: |
+          export ANDROID_USER_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_USER_HOME"
           bash ./gradlew assembleDebug --no-daemon \
             -PopenGoalGame=launcher \
             -PprecursorAppId=io.github.${GITHUB_REPOSITORY_OWNER,,}.precursor \
