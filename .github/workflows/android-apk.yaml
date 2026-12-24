@@ -78,7 +78,7 @@ jobs:
           cmake --build build --parallel "$(nproc)" --target goalc-test
 
       - name: Run
-        run: ./build/goalc-test --gtest_filter='Jak2KernelTest.*:Jak3KernelTest.*'
+        run: ./build/goalc-test --gtest_filter='Jak2KernelTest.*:Jak3KernelTest.*:IopClock.*'
 
   apk:
     name: "🤖 APK"
