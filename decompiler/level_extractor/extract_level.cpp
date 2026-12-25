@@ -10,6 +10,7 @@
 #include "common/util/FileUtil.h"
 #include "common/util/SimpleThreadGroup.h"
 #include "common/util/compress.h"
+#include "common/util/os.h"
 #include "common/util/string_util.h"
 
 #include "decompiler/level_extractor/BspHeader.h"
@@ -91,17 +92,18 @@ void add_all_textures_from_level(tfrag3::Level& lev,
 }
 
 void confirm_textures_identical(const TextureDB& tex_db) {
-  std::unordered_map<std::string, std::vector<u32>> tex_dupl;
+  // pointers, not copies: all the textures of Jak 3 together are over 800 MB.
+  std::unordered_map<std::string, const std::vector<u32>*> tex_dupl;
   for (auto& tex : tex_db.textures) {
     auto name = tex_db.tpage_names.at(tex.second.page) + tex.second.name;
     auto it = tex_dupl.find(name);
     if (it == tex_dupl.end()) {
-      tex_dupl.insert({name, tex.second.rgba_bytes});
+      tex_dupl.insert({name, &tex.second.rgba_bytes});
     } else {
-      bool ok = it->second == tex.second.rgba_bytes;
+      bool ok = *it->second == tex.second.rgba_bytes;
       if (!ok) {
         ASSERT_MSG(false, fmt::format("BAD duplicate: {} {} vs {}", name,
-                                      tex.second.rgba_bytes.size(), it->second.size()));
+                                      tex.second.rgba_bytes.size(), it->second->size()));
       }
     }
   }
@@ -407,6 +409,12 @@ void extract_from_level(const ObjectFileDB& db,
         extract_ambients_to_json(bsp_header.ambients));
 }
 
+int level_workers_for_memory(int max_workers, int available_mb, int reserve_mb) {
+  // Generous: the biggest levels of Jak 1 need about 250 MB each.
+  constexpr int kMbPerLevel = 384;
+  return std::clamp((available_mb - reserve_mb) / kMbPerLevel, 1, std::max(1, max_workers));
+}
+
 void extract_all_levels(const ObjectFileDB& db,
                         const TextureDB& tex_db,
                         const std::vector<std::string>& dgo_names,
@@ -424,6 +432,16 @@ void extract_all_levels(const ObjectFileDB& db,
   }
   if (config.levels_extract_threads > 0) {
     num_workers = std::min(num_workers, config.levels_extract_threads);
+  }
+  if (config.levels_extract_reserve_mb > 0) {
+    release_free_memory();
+    if (const auto available = get_available_memory()) {
+      const auto available_mb = int(*available / (1024 * 1024));
+      num_workers =
+          level_workers_for_memory(num_workers, available_mb, config.levels_extract_reserve_mb);
+      lg::info("{} MB of RAM available, leaving {} MB free", available_mb,
+               config.levels_extract_reserve_mb);
+    }
   }
   lg::info("Extracting {} levels with {} workers", dgo_names.size(), num_workers);
 

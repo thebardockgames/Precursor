@@ -5,6 +5,10 @@
 #include <string>
 
 size_t get_peak_rss();
+// RAM that can be used without swapping, in bytes. Only known on Linux and Android.
+std::optional<size_t> get_available_memory();
+// Give memory that was freed, but that the allocator is holding on to, back to the system.
+void release_free_memory();
 void setup_cpu_info();
 
 struct CpuInfo {

@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "android_touch_controls.h"
+#include "controller_ports.h"
 #include "input_manager.h"
 #include "sdl_util.h"
 
@@ -131,39 +132,38 @@ void InputManager::refresh_device_list() {
           continue;
         }
         m_available_controllers.push_back(controller);
-        // By default, controller port mapping is on a first-come-first-served basis
-        //
-        // However, we will use previously saved controller port mappings to take precedence
-        // For example, if you previous set your PS5 controller to be port 0, then even
-        // if another controller is detected first, the PS5 controller should be assigned as
-        // expected.
-        if (m_settings->controller_port_mapping.find(controller->get_guid()) !=
-            m_settings->controller_port_mapping.end()) {
-          // Though it's possible for a user to assign multiple controllers to the same port, so the
-          // last one wins
-          m_controller_port_mapping[m_settings->controller_port_mapping.at(
-              controller->get_guid())] = i;
-        } else {
-          m_controller_port_mapping[m_available_controllers.size() - 1] = i;
-          m_settings->controller_port_mapping[controller->get_guid()] =
-              m_available_controllers.size() - 1;
-        }
-        // Allocate a PadData if this is a new port
-        if (m_data.find(i) == m_data.end()) {
-          m_data[i] = std::make_shared<PadData>();
-        }
       }
-      // If the controller that was last selected to be port 0 is around, prioritize it
-      if (!m_settings->last_selected_controller_guid.empty()) {
-        for (size_t i = 0; i < m_available_controllers.size(); i++) {
-          const auto& controller_guid = m_available_controllers.at(i)->get_guid();
-          if (controller_guid == m_settings->last_selected_controller_guid) {
-            m_controller_port_mapping[0] = i;
-            m_settings->controller_port_mapping[controller_guid] = 0;
-            break;
-          }
-        }
+    }
+    // By default, controller port mapping is on a first-come-first-served basis
+    //
+    // However, we will use previously saved controller port mappings to take precedence
+    // For example, if you previous set your PS5 controller to be port 0, then even
+    // if another controller is detected first, the PS5 controller should be assigned as
+    // expected.
+    //
+    // Indices are those of m_available_controllers: SDL's list can also have devices that were
+    // skipped above. (AI-assisted)
+    std::vector<ConnectedController> connected;
+    m_touch_controller_idx = -1;
+    for (const auto& controller : m_available_controllers) {
+      bool is_touch = false;
+#ifdef __ANDROID__
+      is_touch = android_touch_controls::is_touch_controller(controller->get_instance_id());
+#endif
+      if (is_touch) {
+        m_touch_controller_idx = connected.size();
       }
+      connected.push_back({controller->get_guid(), is_touch});
+    }
+    m_controller_port_mapping = assign_controller_ports(
+        connected, m_settings->last_selected_controller_guid, m_settings->controller_port_mapping);
+    for (const auto& [port, controller_idx] : m_controller_port_mapping) {
+      // Allocate a PadData if this is a new port
+      if (m_data.find(port) == m_data.end()) {
+        m_data[port] = std::make_shared<PadData>();
+      }
+      lg::info("Controller port {}: {}", port,
+               m_available_controllers.at(controller_idx)->get_name());
     }
     if (m_available_controllers.empty()) {
       lg::warn(
@@ -241,6 +241,10 @@ void InputManager::process_sdl_event(const SDL_Event& event) {
       m_available_controllers.at(controller_idx)
           ->process_event(event, m_command_binds, m_data.at(port), m_waiting_for_bind);
     }
+  }
+  if (m_touch_controller_idx >= 0 && get_controller_index(0) != m_touch_controller_idx) {
+    m_available_controllers.at(m_touch_controller_idx)
+        ->process_event(event, m_command_binds, m_data.at(0), m_waiting_for_bind);
   }
 
   // Clear the binding assignment if we got one
@@ -443,6 +447,9 @@ int InputManager::get_controller_index(const int port) {
 }
 
 void InputManager::set_controller_for_port(const int controller_id, const int port) {
+  if (controller_id == m_touch_controller_idx) {
+    return;  // always plays as port 0, and never instead of a gamepad
+  }
   if (controller_id < (int)m_available_controllers.size()) {
     // Reset inputs as this device won't be able to be read from again!
     clear_inputs();

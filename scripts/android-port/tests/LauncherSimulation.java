@@ -269,6 +269,23 @@ public final class LauncherSimulation {
                     left == null || left.length == 0, "left in cache: " + Arrays.toString(left));
         }
         {
+            Context ctx = freshApp(base, "mod-explained");
+            install(ctx, "jak1", "orig");
+            String noGame = "accepted", desktop = "accepted";
+            try { ModManager.importPackage(ctx, "jak1", modZip("alpha", "", new String[]{cgo, "GAME.CGO", "x"})); }
+            catch (IOException refused) { noGame = refused.getMessage(); }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+                zip.putNextEntry(new ZipEntry("metadata.json"));
+                zip.write("{}".getBytes("UTF-8"));
+                zip.closeEntry();
+            }
+            try { ModManager.importPackage(ctx, "jak1", new ByteArrayInputStream(bytes.toByteArray())); }
+            catch (IOException refused) { desktop = refused.getMessage(); }
+            check("a mod that names no game, or is for a computer, is refused saying so",
+                    noGame.equals("mod_no_game") && desktop.equals("mod_desktop"), noGame + ", " + desktop);
+        }
+        {
             Context ctx = freshApp(base, "mod-removal");
             File data = install(ctx, "jak1", "orig");
             ModManager.importPackage(ctx, "jak1", modZip("alpha", "jak1", new String[]{cgo, "GAME.CGO", "alpha"}));

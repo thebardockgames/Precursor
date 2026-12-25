@@ -51,6 +51,9 @@ struct MercSwapInfo {
   }
 };
 
+// How many levels to extract at once so that about reserve_mb of RAM stay available.
+int level_workers_for_memory(int max_workers, int available_mb, int reserve_mb);
+
 // extract everything
 void extract_all_levels(const ObjectFileDB& db,
                         const TextureDB& tex_db,

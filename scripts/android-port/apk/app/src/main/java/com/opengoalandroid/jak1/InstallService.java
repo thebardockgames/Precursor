@@ -26,7 +26,8 @@ public final class InstallService extends Service {
     private FileLock lock;
     private PowerManager.WakeLock wakeLock;
     private native String nativeProbe(int descriptor, String expectedGame) throws IOException;
-    private native String nativeInstall(String root, String iso, String log, String expectedGame,
+    /** Reads the ISO from the descriptor, or from isoCopy when that is not null. */
+    private native String nativeInstall(String root, int iso, String isoCopy, String log, String expectedGame,
                                         String decompConfig) throws IOException;
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -187,24 +188,29 @@ public final class InstallService extends Service {
         return -1;
     }
 
-    private void copyIso(Uri uri, File target) throws Exception {
-        long expected = isoSize(uri);
-        if (expected >= 0 && expected < 1_000_000_000L) throw new IOException(getString(R.string.install_iso_invalid));
-        // Working ISO, extracted inputs, converted levels and final packages coexist.
-        long required = expected > 0 ? expected * 3 + 3_000_000_000L : 20_000_000_000L;
-        if (target.getParentFile().getUsableSpace() < required) {
+    /** Extracted inputs, converted levels and final packages coexist, plus our copy of the ISO if any. */
+    private void requireSpace(File work, long isoSize, boolean copy) throws IOException {
+        if (isoSize >= 0 && isoSize < 1_000_000_000L) throw new IOException(getString(R.string.install_iso_invalid));
+        long required = isoSize > 0 ? isoSize * (copy ? 3 : 2) + 3_000_000_000L : 20_000_000_000L;
+        if (work.getUsableSpace() < required) {
             throw new IOException(getString(R.string.install_space, (int) ((required + 999_999_999L) / 1_000_000_000L)));
         }
+    }
+
+    /** Only for providers whose documents cannot be read in any order (some cloud ones). */
+    private void copyIso(Uri uri, File target, long expected) throws Exception {
         update("running", 0, getString(R.string.install_copying), expected > 0 ? 0 : -1);
         try (InputStream input = getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(target)) {
             if (input == null) throw new IOException(getString(R.string.install_iso_open_failed));
             byte[] buffer = new byte[1024 * 1024];
-            long copied = 0, last = 0;
+            long copied = 0, last = 0, stored = 0;
             int count;
             while ((count = input.read(buffer)) != -1) {
                 output.write(buffer, 0, count);
                 copied += count;
+                // Data waiting to be stored fills the RAM; see settle_written_data(). (AI-assisted)
+                if (copied - stored >= 64 << 20) { output.getFD().sync(); stored = copied; }
                 long now = SystemClock.elapsedRealtime();
                 if (now - last > 500) {
                     last = now;
@@ -233,6 +239,7 @@ public final class InstallService extends Service {
             startMemoryMonitor();
             update("running", -1, getString(R.string.install_checking_iso, title(game)), -1);
             System.loadLibrary("opengoal_installer");
+            File tools, data = new File(work, "data");
             try (ParcelFileDescriptor descriptor = getContentResolver().openFileDescriptor(uri, "r")) {
                 if (descriptor == null) throw new IOException(getString(R.string.install_iso_open_failed));
                 String detected = nativeProbe(descriptor.getFd(), game);
@@ -240,16 +247,20 @@ public final class InstallService extends Service {
                     log.println(detected == null ? "El proveedor requiere una copia local para comprobar la ISO." :
                             "ISO comprobada: " + title(detected) + ". Coincide con el juego seleccionado.");
                 }
+                // Read in place when possible: a copy costs the ISO's size in storage, and minutes. (AI-assisted)
+                boolean copy = detected == null;
+                long size = isoSize(uri);
+                if (size <= 0) size = descriptor.getStatSize();
+                requireSpace(work, size, copy);
+                tools = prepareTools();
+                InstallFiles.mkdir(data);
+                for (String name : new String[]{"goal_src", "decompiler", "game", "custom_assets"})
+                    Os.symlink(new File(tools, name).getAbsolutePath(), new File(data, name).getAbsolutePath());
+                File iso = copy ? new File(work, "input.iso") : null;
+                if (copy) copyIso(uri, iso, size);
+                game = nativeInstall(data.getAbsolutePath(), descriptor.getFd(), copy ? iso.getAbsolutePath() : null,
+                        LauncherStore.log(this).getAbsolutePath(), game, decompilerConfig());
             }
-            File tools = prepareTools();
-            File data = new File(work, "data");
-            InstallFiles.mkdir(data);
-            for (String name : new String[]{"goal_src", "decompiler", "game", "custom_assets"})
-                Os.symlink(new File(tools, name).getAbsolutePath(), new File(data, name).getAbsolutePath());
-            File iso = new File(work, "input.iso");
-            copyIso(uri, iso);
-            game = nativeInstall(data.getAbsolutePath(), iso.getAbsolutePath(),
-                    LauncherStore.log(this).getAbsolutePath(), game, decompilerConfig());
             if (!InstallFiles.validGame(game)) throw new IOException(getString(R.string.install_unknown_game));
             update("running", 4, getString(R.string.install_finishing), -1);
             // Keep runtime outputs and metadata. Original ISO remains untouched in its provider.
@@ -277,24 +288,28 @@ public final class InstallService extends Service {
         }
     }
 
-    // Peak before level extraction is ~1.7 GB on Jak 1, and every level extracted at once adds
-    // up to ~250 MB on top. Extracting all ~25 together peaked at 3.7 GB, which Android kills on
-    // phones with less RAM. Size the workers to the RAM free right now. (AI-assisted)
-    private static final long BASE_PEAK = 2_000L << 20, PER_LEVEL = 256L << 20;
+    // How much RAM a game needs before its levels are extracted differs a lot (Jak 3 has several
+    // times the data of Jak 1), so the decompiler decides how many levels to extract at once when it
+    // gets there, from the RAM available at that moment. Android starts killing long before RAM runs
+    // out: an 11 GB device killed the installer with 2.8 GB still available, hence the large
+    // reserve. (AI-assisted)
+    private static final int RESERVE_PERCENT = 30;
 
     private String decompilerConfig() throws Exception {
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         getSystemService(ActivityManager.class).getMemoryInfo(memory);
         int cores = Runtime.getRuntime().availableProcessors();
-        long spare = memory.availMem - memory.threshold - BASE_PEAK;
-        int workers = (int) Math.max(1, Math.min(cores, spare / PER_LEVEL));
-        if (getSystemService(ActivityManager.class).isLowRamDevice()) workers = 1;
+        int workers = getSystemService(ActivityManager.class).isLowRamDevice() ? 1 : cores;
+        long reserve = memory.totalMem / 100 * RESERVE_PERCENT;
         try (PrintWriter log = new PrintWriter(new FileOutputStream(LauncherStore.log(this), true))) {
             log.println("RAM: " + (memory.totalMem >> 20) + " MB total, " + (memory.availMem >> 20)
                     + " MB libres, umbral " + (memory.threshold >> 20) + " MB; " + cores
-                    + " núcleos -> " + workers + " niveles a la vez");
+                    + " núcleos -> hasta " + workers + " niveles a la vez, reservando "
+                    + (reserve >> 20) + " MB");
         }
-        return new JSONObject().put("levels_extract_threads", workers).toString();
+        return new JSONObject().put("levels_extract_threads", workers)
+                .put("levels_extract_reserve_mb", reserve >> 20)
+                .put("low_memory", true).toString();
     }
 
     /**

@@ -79,6 +79,12 @@ int run_decompilation_process(decompiler::Config config,
 
   lg::info("[Mem] After config read: {} MB", get_peak_rss() / (1024 * 1024));
 
+  if (config.low_memory && (!minimal_for_extractor || config.decompile_code ||
+                            config.disassemble_code || config.disassemble_data)) {
+    lg::error("`low_memory` can only be used by the extractor, without decompiling any code");
+    return 1;
+  }
+
   // build file database
   lg::info("Setting up object file DB...");
   ObjectFileDB db(dgos, fs::path(config.obj_file_name_map_file), objs, strs, tex_strs, art_strs,
@@ -213,6 +219,10 @@ int run_decompilation_process(decompiler::Config config,
     db.find_and_write_scripts(out_folder);
   }
 
+  if (config.low_memory) {
+    db.release_code_analysis();
+  }
+
   // ensure asset dir exists
   file_util::create_dir_if_needed(out_folder / "assets");
 
@@ -297,6 +307,10 @@ int run_decompilation_process(decompiler::Config config,
     if (!result.empty()) {
       file_util::write_text_file(out_folder / "assets" / "game_count.txt", result);
     }
+  }
+
+  if (config.low_memory) {
+    db.release_all_but_level_data();
   }
 
   if (config.levels_extract) {

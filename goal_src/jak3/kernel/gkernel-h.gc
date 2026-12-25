@@ -27,6 +27,18 @@
 
 (defconstant *scratch-memory-top* (the pointer #x70004000))
 
+;; og:preserve-this
+;; ARM64 code spills every saved register (and the return address) in 16 bytes instead of 8, so a
+;; suspended thread can need up to twice the stack it needs on x86. The backup stack sizes were
+;; picked for x86: crates (256/128) and doors (384/256) overflowed them and crashed on phones.
+;; Threads get twice the size there, and never less than 512 bytes. The increase is at most
+;; ARM64_EXTRA_PROCESS_HEAP, which every process gets on top of the heap it asked for, so nothing
+;; that used to fit in a process stops fitting. (AI-assisted)
+(defconstant ARM64_EXTRA_PROCESS_HEAP 1024)
+
+(defmacro arm64-backup-stack-size (size)
+  `(max 512 (+ ,size (min ,size ARM64_EXTRA_PROCESS_HEAP))))
+
 (defenum process-mask
   :type uint32
   :bitfield #t

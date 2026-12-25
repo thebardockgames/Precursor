@@ -11,6 +11,13 @@ class Environment;
 }
 
 namespace GoalTest {
+// The instruction set of the machine running the tests, for tests that execute what they compile.
+// (AI-assisted)
+#if defined(__aarch64__)
+constexpr auto kHostInstructionSet = emitter::InstructionSet::ARM64;
+#else
+constexpr auto kHostInstructionSet = emitter::InstructionSet::X86;
+#endif
 
 std::string escaped_string(const std::string& in);
 

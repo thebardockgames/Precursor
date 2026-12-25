@@ -190,6 +190,8 @@ class ObjectFileDB {
   std::string generate_obj_listing(const std::unordered_set<std::string>& merged_objs);
   void process_link_data(const Config& config);
   void process_labels();
+  void release_code_analysis();
+  void release_all_but_level_data();
   void find_code(const Config& config);
   void find_and_write_scripts(const fs::path& output_dir);
   void extract_art_info();

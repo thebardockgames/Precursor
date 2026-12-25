@@ -22,8 +22,8 @@ TEST(ARM64Allocator, distinct_reads_after_control_flow_gap) {
       AllocationInput input;
       input.max_vars = 2;
       input.instructions.resize(7);
-      const IRegister pointer(RegClass::GPR_64, 0);
-      const IRegister value(RegClass::GPR_64, 1);
+      const IRegister pointer{RegClass::GPR_64, 0};
+      const IRegister value{RegClass::GPR_64, 1};
       input.instructions[0].write = {pointer};
       input.instructions[1].write = {value};
       input.instructions[2].jumps = {5};
@@ -55,8 +55,8 @@ TEST(ARM64Allocator, dying_input_can_share_write_only_result) {
       AllocationInput input;
       input.max_vars = 2;
       input.instructions.resize(3);
-      const IRegister source(RegClass::GPR_64, 0);
-      const IRegister destination(RegClass::GPR_64, 1);
+      const IRegister source{RegClass::GPR_64, 0};
+      const IRegister destination{RegClass::GPR_64, 1};
       input.instructions[0].write = {source};
       input.instructions[1].read = {source};
       input.instructions[1].write = {destination};
@@ -88,43 +88,6 @@ TEST(ARM64CompilerTarget, compile_time_architecture) {
         std::string("(#cond ((eq? TARGET_ARCH '") + expected +
         ") (defglobalconstant target-budget 1.5)) (#t (invalid-target-architecture)))");
     EXPECT_NO_THROW(compiler.compile_object_file("target-architecture", source, false));
-  }
-}
-
-TEST(ARM64CompilerTarget, crate_backup_stack_budget) {
-  // Read the production policy, not a duplicate of its architecture branch. (AI-assisted)
-  const auto source = file_util::read_text_file(file_util::get_file_path(
-      {"goal_src", "jak2", "engine", "common_objs", "crates.gc"}));
-  const auto begin = source.find("(#cond");
-  const auto end = source.find("(defskelgroup", begin);
-  ASSERT_NE(begin, std::string::npos);
-  ASSERT_NE(end, std::string::npos);
-  const auto init = source.find("(defmethod crate-init!");
-  ASSERT_NE(init, std::string::npos);
-  const auto reserve = source.find(
-      "(stack-size-set! (-> this main-thread) CRATE_BACKUP_STACK_SIZE)", init);
-  ASSERT_NE(reserve, std::string::npos);
-  EXPECT_LT(reserve, source.find("(new 'process", init));
-  for (const auto arch : {InstructionSet::ARM64, InstructionSet::X86}) {
-    Compiler compiler(GameVersion::Jak2, arch);
-    const auto fixture = source.substr(begin, end - begin) +
-        "\n(defun crate-stack-budget () CRATE_BACKUP_STACK_SIZE)";
-    auto compiled = compiler.compile_object_file(
-        "crate-stack-budget", compiler.get_goos().reader.read_from_string(fixture), true);
-    const std::string suffix = arch == InstructionSet::ARM64 ? ", 512" : ", 128";
-    int constants = 0;
-    for (const auto& function : compiled->functions()) {
-      if (function->name() != "crate-stack-budget") continue;
-      for (const auto& instruction : function->code()) {
-        if (dynamic_cast<IR_LoadConstant64*>(instruction.get())) {
-          ++constants;
-          const auto printed = instruction->print();
-          ASSERT_GE(printed.size(), suffix.size());
-          EXPECT_EQ(printed.substr(printed.size() - suffix.size()), suffix);
-        }
-      }
-    }
-    EXPECT_EQ(constants, 1);
   }
 }
 

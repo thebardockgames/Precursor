@@ -160,14 +160,15 @@ final class ReportBuilder {
     /** One line with this process's and the system's memory, for the install log. (AI-assisted) */
     static String memoryLine(Context context) {
         Map<String, Long> self = procKb("/proc/self/status", "VmRSS", "VmHWM", "VmSwap", "Threads");
-        Map<String, Long> system = procKb("/proc/meminfo", "MemAvailable", "SwapTotal", "SwapFree");
+        Map<String, Long> system = procKb("/proc/meminfo", "MemAvailable", "MemFree", "Dirty", "Writeback", "SwapTotal", "SwapFree");
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         context.getSystemService(ActivityManager.class).getMemoryInfo(memory);
         return String.format(Locale.ROOT,
-                "[mem %s] proceso %d MB (pico %d MB, swap %d MB, %d hilos) | sistema libre %d MB, swap libre %d/%d MB, poca memoria: %s",
+                "[mem %s] proceso %d MB (pico %d MB, swap %d MB, %d hilos) | sistema libre %d MB (sin usar %d MB, por guardar %d MB), swap libre %d/%d MB, poca memoria: %s",
                 new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()),
                 self.get("VmRSS") >> 10, self.get("VmHWM") >> 10, self.get("VmSwap") >> 10, self.get("Threads"),
-                system.get("MemAvailable") >> 10, system.get("SwapFree") >> 10, system.get("SwapTotal") >> 10,
+                system.get("MemAvailable") >> 10, system.get("MemFree") >> 10,
+                (system.get("Dirty") + system.get("Writeback")) >> 10, system.get("SwapFree") >> 10, system.get("SwapTotal") >> 10,
                 memory.lowMemory ? "sí" : "no");
     }
 

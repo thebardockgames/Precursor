@@ -118,6 +118,34 @@ public final class LauncherActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
+    /**
+     * While this screen is visible the installer counts as part of it. On its own it is one of the
+     * first processes Android kills when the RAM gets tight. It must not start the service: hence
+     * no BIND_AUTO_CREATE. (AI-assisted)
+     */
+    private final ServiceConnection installerLink = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder service) { }
+        @Override public void onServiceDisconnected(ComponentName name) { }
+    };
+    private boolean installerLinked;
+
+    private void linkInstaller(boolean link) {
+        // The link ends with each installation, so it is always made again.
+        if (installerLinked) unbindService(installerLink);
+        installerLinked = link;
+        if (link) bindService(new Intent(this, InstallService.class), installerLink, BIND_IMPORTANT);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        linkInstaller(true);
+    }
+
+    @Override protected void onStop() {
+        linkInstaller(false);
+        super.onStop();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (root == null) return;
@@ -1034,6 +1062,7 @@ public final class LauncherActivity extends Activity {
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 install.setClipData(ClipData.newRawUri("ISO", uri));
                 startForegroundService(install);
+                linkInstaller(true);
                 startingUntil = SystemClock.elapsedRealtime() + 6000;
                 getPreferences(0).edit().putString("pendingDone", GAMES[wizardGame]).apply();
                 screen = Screen.WIZARD;

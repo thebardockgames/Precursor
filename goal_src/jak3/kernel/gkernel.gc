@@ -214,6 +214,8 @@
 
 (defmethod stack-size-set! ((this thread) (size-bytes int))
   "Adjust the size of the stack that can be stored during a suspend. Must be called before any process allocations."
+  (#when (eq? TARGET_ARCH 'arm64)
+    (set! size-bytes (arm64-backup-stack-size size-bytes)))
   (let ((a2-0 (-> this process)))
     (cond
       ((!= this (-> a2-0 main-thread))
@@ -252,6 +254,8 @@
                     )
                  )
                 (else
+                  (#when (eq? TARGET_ARCH 'arm64)
+                    (set! stack-size (arm64-backup-stack-size stack-size)))
                   (let ((v1-6 (logand -16 (&+ (-> proc heap-cur) 15))))
                     (set! (-> proc heap-cur) (&+ (&+ v1-6 (-> type-to-make size)) stack-size))
                     (&+ v1-6 4)
@@ -853,6 +857,8 @@
 
 (defmethod new dead-pool ((allocation symbol) (type-to-make type) (num-proc int) (process-size int) (name string))
   "Allocate a dead pool and set up dead processes"
+  (#when (eq? TARGET_ARCH 'arm64)
+    (set! process-size (+ process-size ARM64_EXTRA_PROCESS_HEAP)))
   (let ((s3-0 (object-new allocation type-to-make (the-as int (-> type-to-make size)))))
     (set! (-> s3-0 name) name)
     (set! (-> s3-0 mask) (process-mask process-tree))
@@ -1099,6 +1105,8 @@
 
 (defmethod get-process ((this dead-pool-heap) (proc-type type) (proc-size int) (unk object))
   "Allocate a process from the pool, or #f if it fails."
+  (#when (eq? TARGET_ARCH 'arm64)
+    (set! proc-size (+ proc-size ARM64_EXTRA_PROCESS_HEAP)))
   (let ((s3-0 (-> this dead-list next))
         (s4-0 (the-as process #f))
         )

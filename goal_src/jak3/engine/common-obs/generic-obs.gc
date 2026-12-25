@@ -857,7 +857,14 @@
        )
       (else
         (if (-> self cur-event-hook)
-            ((-> self cur-event-hook))
+            ;; og:preserve-this the original calls the hook with no arguments, and the hook finds them in
+            ;; the registers they came in. ARM64 code reuses those before the call: pass them. (AI-assisted)
+            ((the-as (function process int symbol event-message-block object) (-> self cur-event-hook))
+              proc
+              argc
+              message
+              block
+              )
             )
         )
       )

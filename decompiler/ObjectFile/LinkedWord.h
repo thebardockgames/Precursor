@@ -3,27 +3,22 @@
 // TODO - clang formatting is off in this file due to 
 // differences in newer versions of clang-format which we have not updates to yet
 
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#endif
-
 /*!
  * @file LinkedWord.h
  * A word (4 bytes), possibly with some linking info.
  */
 
 #include <cstdint>
-#include <cstring>
 #include <string>
 
 #include "common/common_types.h"
 #include "common/util/Assert.h"
 
 namespace decompiler {
+/*!
+ * There is one of these for every 4 bytes of game data: about 150 million at once for Jak 3. Keep
+ * it at 8 bytes, or preparing the game no longer fits in a phone's RAM. (AI-assisted)
+ */
 class LinkedWord {
  public:
   enum Kind : u8 {
@@ -38,94 +33,38 @@ class LinkedWord {
     TYPE_PTR         // this is a pointer to a type
   };
 
- private:
-  uintptr_t m_data_ptr = 0;  // 8 bytes
- public:
   u32 data;
 
  private:
-  Kind m_kind = PLAIN_DATA;
+  static constexpr u32 kMaxPayload = (1u << 28) - 1;
+
+  u32 m_kind : 4;
+  u32 m_payload : 28;  // label id for pointers, symbol name id for symbols and types
+
+  static u32 intern_symbol_name(const std::string& name);
+  static const std::string& lookup_symbol_name(u32 id);
+
+  void set(Kind kind, u32 payload) {
+    ASSERT(payload <= kMaxPayload);
+    m_kind = kind;
+    m_payload = payload;
+  }
 
  public:
-  explicit LinkedWord(uint32_t _data) : data(_data) {}
+  explicit LinkedWord(uint32_t _data) : data(_data), m_kind(PLAIN_DATA), m_payload(0) {}
 
   bool holds_string() const {
     return m_kind == SYM_PTR || m_kind == SYM_OFFSET || m_kind == TYPE_PTR ||
            m_kind == SYM_VAL_OFFSET;
   }
 
-  LinkedWord(const LinkedWord& other) {
-    if (&other != this) {
-      data = other.data;
-      m_kind = other.m_kind;
-      if (holds_string()) {
-        const char* other_str = (const char*)(other.m_data_ptr);
-        char* str = new char[strlen(other_str) + 1];
-        strcpy(str, other_str);
-        m_data_ptr = (uintptr_t)str;
-      } else {
-        m_data_ptr = other.m_data_ptr;
-      }
-    }
-  }
+  void set_to_empty_ptr() { set(EMPTY_PTR, 0); }
 
-  LinkedWord& operator=(const LinkedWord& other) {
-    if (&other != this) {
-      data = other.data;
-      if (holds_string()) {
-        delete[]((char*)m_data_ptr);
-      }
-      m_kind = other.m_kind;
+  void set_to_symbol(Kind kind, const std::string& name) { set(kind, intern_symbol_name(name)); }
 
-      if (holds_string()) {
-        const char* other_str = (const char*)(other.m_data_ptr);
-        char* str = new char[strlen(other_str) + 1];
-        strcpy(str, other_str);
-        m_data_ptr = (uintptr_t)str;
-      } else {
-        m_data_ptr = other.m_data_ptr;
-      }
-    }
-    return *this;
-  }
+  void set_to_pointer(Kind kind, u32 label_id) { set(kind, label_id); }
 
-  ~LinkedWord() {
-    if (holds_string()) {
-      delete[]((char*)m_data_ptr);
-    }
-  }
-
-  void set_to_empty_ptr() {
-    if (holds_string()) {
-      delete[]((char*)m_data_ptr);
-    }
-    m_kind = EMPTY_PTR;
-  }
-
-  void set_to_symbol(Kind kind, const std::string& name) {
-    if (holds_string()) {
-      delete[]((char*)m_data_ptr);
-    }
-    m_kind = kind;
-    char* str = new char[name.size() + 1];
-    strcpy(str, name.c_str());
-    m_data_ptr = (uintptr_t)str;
-  }
-
-  void set_to_pointer(Kind kind, u32 label_id) {
-    if (holds_string()) {
-      delete[]((char*)m_data_ptr);
-    }
-    m_data_ptr = label_id;
-    m_kind = kind;
-  }
-
-  void set_to_plain_data() {
-    if (holds_string()) {
-      delete[]((char*)m_data_ptr);
-    }
-    m_kind = PLAIN_DATA;
-  }
+  void set_to_plain_data() { set(PLAIN_DATA, 0); }
 
   u8 get_byte(int idx) const {
     ASSERT(kind() == PLAIN_DATA);
@@ -145,30 +84,20 @@ class LinkedWord {
   }
 
   // kind, label_id, symbol_name
-  Kind kind() const { return m_kind; }
+  Kind kind() const { return Kind(m_kind); }
 
   u32 label_id() const {
     ASSERT(m_kind == PTR || m_kind == LO_PTR || m_kind == HI_PTR);
-    return m_data_ptr;
+    return m_payload;
   }
 
   std::string symbol_name() const {
     ASSERT(holds_string());
-    return (const char*)(m_data_ptr);
+    return lookup_symbol_name(m_payload);
   }
-
- private:
-  // if plain data, this is empty.
-  // otherwise:
-  //  u8 (kind)
-  //  u32 label id | actual string.
 };
 
-}  // namespace decompiler
+static_assert(sizeof(LinkedWord) == 8, "LinkedWord must stay small, see above");
 
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#elif defined(__clang__)
-#pragma clang diagnostic pop
-#endif
+}  // namespace decompiler
 // clang-format on

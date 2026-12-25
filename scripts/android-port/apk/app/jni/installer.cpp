@@ -5,6 +5,17 @@
 #include <cerrno>
 #include "iso_probe.h"
 
+namespace {
+// Reads through the descriptor Android gave us: its file may have no path this app can open. (AI-assisted)
+std::unique_ptr<FILE, decltype(&fclose)> open_descriptor(int descriptor) {
+  int copy = dup(descriptor);
+  if (copy < 0) throw std::runtime_error("No se pudo abrir la ISO");
+  std::unique_ptr<FILE, decltype(&fclose)> fp(fdopen(copy, "rb"), &fclose);
+  if (!fp) { close(copy); throw std::runtime_error("No se pudo leer la ISO"); }
+  return fp;
+}
+}  // namespace
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_opengoalandroid_jak1_InstallService_nativeProbe(JNIEnv* env, jobject, jint descriptor, jstring expected) {
   try {
@@ -12,10 +23,7 @@ Java_com_opengoalandroid_jak1_InstallService_nativeProbe(JNIEnv* env, jobject, j
       if (errno == ESPIPE) return nullptr; // Cloud providers may require a private, seekable copy.
       throw std::runtime_error("No se pudo acceder a la ISO seleccionada");
     }
-    int copy = dup(descriptor);
-    if (copy < 0) throw std::runtime_error("No se pudo abrir la ISO");
-    std::unique_ptr<FILE, decltype(&fclose)> fp(fdopen(copy, "rb"), &fclose);
-    if (!fp) { close(copy); throw std::runtime_error("No se pudo leer la ISO"); }
+    const auto fp = open_descriptor(descriptor);
     const char* value = env->GetStringUTFChars(expected, nullptr);
     if (!value) return nullptr;
     std::string game(value);
@@ -29,13 +37,15 @@ Java_com_opengoalandroid_jak1_InstallService_nativeProbe(JNIEnv* env, jobject, j
 }
 
 #include "common/log/log.h"
+#include "common/util/os.h"
+#include "common/util/read_iso_file.h"
 #include "decompiler/extractor/pipeline.h"
 
 // One invocation per :installer process, separate from SDL and its global state. (AI-assisted)
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_opengoalandroid_jak1_InstallService_nativeInstall(
-    JNIEnv* env, jobject service, jstring project, jstring iso, jstring log, jstring expected,
-    jstring decomp_config) {
+    JNIEnv* env, jobject service, jstring project, jint iso, jstring iso_copy, jstring log,
+    jstring expected, jstring decomp_config) {
   auto string_value = [env](jstring value) {
     const char* chars = env->GetStringUTFChars(value, nullptr);
     if (!chars) throw std::runtime_error("No se pudo leer la ruta");
@@ -45,7 +55,8 @@ Java_com_opengoalandroid_jak1_InstallService_nativeInstall(
   };
   try {
     const fs::path root = string_value(project);
-    const fs::path input = string_value(iso);
+    // Our own copy of the ISO, only when the selected document cannot be read in place. (AI-assisted)
+    const fs::path input = iso_copy ? string_value(iso_copy) : "";
     const auto logfile = string_value(log);
     const auto expected_game = string_value(expected);
     // Decompiler config override sized by InstallService for this phone's free RAM. (AI-assisted)
@@ -73,17 +84,18 @@ Java_com_opengoalandroid_jak1_InstallService_nativeInstall(
       env->DeleteLocalRef(jmessage);
       if (env->ExceptionCheck()) throw std::runtime_error("No se pudo actualizar el progreso");
     };
-    const auto [valid_iso, iso_error] = is_iso_file(input);
-    if (!valid_iso) throw std::runtime_error("La ISO está incompleta o no es válida");
+    if (iso_copy && !std::get<0>(is_iso_file(input)))
+      throw std::runtime_error("La ISO está incompleta o no es válida");
     progress(expected_game, "Comprobando el juego y la edición de la ISO…");
-    {
-      std::unique_ptr<FILE, decltype(&fclose)> fp(file_util::open_file(input, "rb"), &fclose);
-      if (!fp) throw std::runtime_error("No se pudo abrir la copia de la ISO");
-      probe_game_iso(fp.get(), expected_game);
-    }
+    auto fp = iso_copy ? std::unique_ptr<FILE, decltype(&fclose)>(file_util::open_file(input, "rb"), &fclose)
+                       : open_descriptor(iso);
+    if (!fp) throw std::runtime_error("No se pudo abrir la copia de la ISO");
+    probe_game_iso(fp.get(), expected_game);
     progress(expected_game, "Extrayendo y verificando la ISO…");
     const auto extracted = root / "iso_data" / "input";
-    const auto layout = extract_files(input, extracted);
+    fs::create_directories(extracted);
+    const auto layout = unpack_iso_files(fp.get(), extracted, true, true);
+    fp.reset();
     const auto [serial, hash] = findElfFile(extracted);
     if (!serial || !hash) throw std::runtime_error("La ISO no contiene un juego Jak reconocido");
     const BuildInfo info{*serial, *hash};
@@ -99,12 +111,13 @@ Java_com_opengoalandroid_jak1_InstallService_nativeInstall(
     fs::rename(extracted, data);
     const nlohmann::json buildinfo{info};
     file_util::write_text_file((data / "buildinfo.json").string(), buildinfo.dump(2));
-    fs::remove(input);  // Only our private copy, never the selected document.
+    if (iso_copy) fs::remove(input);  // Only our private copy, never the selected document.
     progress(game, "Preparando escenarios, texturas y audio…");
     lg::info("Decompiler config override: {}", config_override);
     if (decompile(data, game, config_override) != ExtractorErrorCode::SUCCESS) {
       throw std::runtime_error("No se pudieron preparar los recursos del juego");
     }
+    release_free_memory();
     progress(game, "Compilando el juego para el teléfono…");
     if (compile(data, game, emitter::InstructionSet::ARM64) != ExtractorErrorCode::SUCCESS) {
       throw std::runtime_error("La compilación del juego falló");

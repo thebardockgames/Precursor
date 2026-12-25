@@ -38,7 +38,7 @@ class Jak2KernelTest : public testing::Test {
   void TearDown() {}
 
   struct SharedCompiler {
-    SharedCompiler(GameVersion v) : compiler(v, emitter::InstructionSet::X86) {}
+    SharedCompiler(GameVersion v) : compiler(v, GoalTest::kHostInstructionSet) {}
     std::thread runtime_thread;
     Compiler compiler;
     GoalTest::CompilerTestRunner runner;
@@ -147,5 +147,21 @@ TEST_F(Jak2KernelTest, ThrowXmm) {
       "value now is 10.1000\n"
       "now its 10.1000\n"
       "0\n";
+  EXPECT_EQ(expected, result);
+}
+
+// A crate asks for a 128 byte backup stack. That is enough for this on x86, but not on ARM64, where
+// the same frames are up to twice as big: the kernel has to make room for them. (AI-assisted)
+TEST_F(Jak2KernelTest, SmallBackupStack) {
+  shared_compiler->runner.c->run_test_from_string(
+      "(ml \"test/goalc/source_templates/jak2/kernel-test.gc\")");
+  std::string result =
+      send_code_and_get_multiple_responses("(small-stack-test)", 3, &shared_compiler->runner);
+
+  std::string expected =
+      "0\n"
+      "small stack: 0\n"
+      "small stack: 2\n"
+      "small stack: 4\n";
   EXPECT_EQ(expected, result);
 }

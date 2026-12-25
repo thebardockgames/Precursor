@@ -28,6 +28,7 @@ class LinkedObjectFile {
   LinkedObjectFile(GameVersion _version) : version(_version) {}
   void set_segment_count(int n_segs);
   void push_back_word_to_segment(uint32_t word, int segment);
+  void release_code_analysis();
   int get_label_id_for(int seg, int offset);
   int get_label_at(int seg, int offset) const;
   bool label_points_to_code(int label_id) const;

@@ -271,6 +271,7 @@ static void link_v2_or_v4(LinkedObjectFile& f,
 
   ASSERT(((code_end - code_start) % 4) == 0);
   f.set_segment_count(1);
+  f.words_by_seg.at(0).reserve((code_end - code_start) / 4);
   for (auto x = code_start; x < code_end; x += 4) {
     f.push_back_word_to_segment(*((const uint32_t*)x), 0);
   }
@@ -507,6 +508,7 @@ static void link_v5(LinkedObjectFile& f,
     // add data to the decompiler.
     auto code_start = (const uint32_t*)(&data.at(data_ptr + 4));
     auto code_end = ((const uint32_t*)(&data.at(data_ptr + segment_size))) + 1;
+    f.words_by_seg.at(seg_id).reserve(code_end - code_start);
     for (auto x = code_start; x < code_end; x++) {
       f.push_back_word_to_segment(*((const uint32_t*)x), seg_id);
     }
@@ -704,6 +706,7 @@ static void link_v3(LinkedObjectFile& f,
 
     auto code_start = (const uint32_t*)(&data.at(data_ptr + 4));
     auto code_end = ((const uint32_t*)(&data.at(data_ptr + segment_size))) + 1;
+    f.words_by_seg.at(seg_id).reserve(code_end - code_start);
     for (auto x = code_start; x < code_end; x++) {
       f.push_back_word_to_segment(*((const uint32_t*)x), seg_id);
     }

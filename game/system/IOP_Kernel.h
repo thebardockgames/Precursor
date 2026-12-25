@@ -25,6 +25,16 @@ struct sceSifQueueData;
 
 using time_stamp = std::chrono::time_point<std::chrono::steady_clock, std::chrono::microseconds>;
 
+/*!
+ * The low 32 bits of the IOP's 36.864 MHz clock. They wrap around every 116.5 seconds, and the
+ * overlords wait in a loop for them to advance. Do not go through a double: converting one that does
+ * not fit in a u32 happens to wrap on x86-64, but on ARM64 it gives 0xffffffff forever, which hung
+ * the sound and every cutscene of Jak 3 from then on. (AI-assisted)
+ */
+constexpr u32 iop_clock_low(u64 microseconds) {
+  return (u32)(microseconds * 36864 / 1000);
+}
+
 struct SifRpcCommand {
   bool started = true;
   bool finished = true;

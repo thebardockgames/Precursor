@@ -350,6 +350,8 @@
     <string name="save_backup_failed">Der aktuelle Spielstand konnte nicht gesichert werden</string>
     <string name="save_write_failed">Der Spielstand konnte nicht geschrieben werden</string>
     <string name="mod_no_manifest">Das Paket enthält keine mod.json</string>
+    <string name="mod_desktop">Dieser Mod ist für OpenGOAL auf dem Computer. Hier funktionieren nur für Precursor erstellte Mods</string>
+    <string name="mod_no_game">Der Mod gibt nicht an, für welches Spiel er ist (\"game\" in mod.json: jak1, jak2 oder jak3)</string>
     <string name="mod_wrong_game">Dieser Mod ist für %1$s, nicht für %2$s</string>
     <string name="mod_bad_id">Ungültige Mod-ID</string>
     <string name="mod_no_files">Der Mod gibt keine Dateien an</string>

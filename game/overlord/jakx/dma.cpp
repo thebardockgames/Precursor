@@ -389,13 +389,13 @@ int SPUDmaIntr(int channel, void* userdata) {
         if (!g_pDmaStereoVagCmd) {
           // pause by setting pitches to 0
           sceSdSetParam(g_pDmaVagCmd->voice | SD_VP_PITCH, 0);
-          BlockUntilVoiceSafe(VOICE_BIT(g_pDmaVagCmd->voice), 0x900);
+          BlockUntilVoiceSafe(g_pDmaVagCmd->voice, 0x900);
           voice_mask = VOICE_BIT(g_pDmaVagCmd->voice);
         } else {
           sceSdSetParam(g_pDmaStereoVagCmd->voice | SD_VP_PITCH, 0);
           sceSdSetParam(g_pDmaVagCmd->voice | SD_VP_PITCH, 0);
-          BlockUntilVoiceSafe(VOICE_BIT(g_pDmaVagCmd->voice), 0x900);
-          BlockUntilVoiceSafe(VOICE_BIT(g_pDmaStereoVagCmd->voice), 0x900);
+          BlockUntilVoiceSafe(g_pDmaVagCmd->voice, 0x900);
+          BlockUntilVoiceSafe(g_pDmaStereoVagCmd->voice, 0x900);
           voice_mask = VOICE_BIT(g_pDmaVagCmd->voice) | VOICE_BIT(g_pDmaStereoVagCmd->voice);
         }
 
